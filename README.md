@@ -1,16 +1,108 @@
-# Mortgage Explorer · Project 3 frontend
+# Mortgage Explorer · CS336 Project 3
 
-Run these commands from the extracted project directory. The mock frontend runs without iLab or Ollama.
+Ask a natural-language question about the 2017 New Jersey mortgage dataset. The forest-green Streamlit dashboard starts in **Mock Mode**. **Live Mode** uses your local Ollama server and a read-only PostgreSQL query runner on Rutgers iLab. The integrated backend lives in `backend/`; its original notes and historical test results are in [backend/readme.md](backend/readme.md).
+
+## Local dashboard
+
+From the project root on macOS or Linux (including WSL), use Python 3.10+:
 
 ```bash
-python3 -m venv .venv-frontend
-source .venv-frontend/bin/activate
-python -m pip install -r requirements-frontend.txt
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
 python -m streamlit run app.py --server.address 127.0.0.1
 ```
 
-Choose a suggested question to fill the input, then select **Run query**. The three examples cover denial reasons, average income, and loan amounts. All answers and rows in mock mode are synthetic. To exercise an empty result, enter **Which denial reasons are listed on more than 1,000,000 applications?** Unsupported questions display an error and preserve the last successful result.
+Open the local URL printed by Streamlit. For a mock-only installation, install `requirements-frontend.txt` instead. Mock Mode needs neither an iLab account nor a running model. Suggested questions fill the editor; **Run query** submits it. To test an empty result, enter **Which denial reasons are listed on more than 1,000,000 applications?**
 
-Click a table header to sort. **Download CSV** exports all rows in their original query order. **Debugging view** shows the submitted question, SQL, original JSON result, and answer from the same response.
+## Live prerequisites and first-time provisioning
 
-For live integration, replace the mock lookup in `frontend/query_service.py` with the local backend call. Supply a session-scoped connection and return one success object containing `question`, `sql`, `result` (including columns, all rows and row count), and `answer`. Turn backend failures into a service exception. Update the data-source label in `app.py` when enabling live mode.
+These steps contact real services. The offline regression suite below does not need them.
+
+1. Use an iLab account with access to the populated Project 2 database. Verify the fingerprint of `ilab1.cs.rutgers.edu` through a trusted Rutgers source before storing the host key in your local OpenSSH known_hosts file. The dashboard uses Paramiko's default reject policy for unknown or changed keys.
+2. On the local machine, run Ollama with model `nemotron-3-nano:4b`. The backend bootstrap checks the local server at `http://127.0.0.1:11434`; the dashboard also honors `OLLAMA_HOST`. Use a local endpoint for local inference.
+3. The dashboard expects `~/cs336/project3/ilab_script.py` and `~/cs336/project3/.venv/bin/python` on iLab. For a runner-only installation, inspect the destination first. Compare any existing runner and requirements file against `backend/ilab_script.py` and `backend/requirements.txt` (SHA-256 or byte comparison). Resolve differences before installing. Create missing directories under your home directory and copy only missing files. In the new remote project directory, run `python3 -m venv .venv`, then `.venv/bin/python -m pip install -r requirements.txt` and `.venv/bin/python -m pip check`. Inspect an existing virtual environment before reusing it. This uses a per-project environment and requires access to the Python package index on first installation.
+4. From that directory, verify the deployed runner with `.venv/bin/python ilab_script.py --json 'SELECT 1'`; expect one row containing `1`. Check the application connection with `SELECT current_setting('transaction_read_only'), has_table_privilege(current_user, 'application', 'SELECT')`; expect `on` and `true`. A locking read with no matching rows (`SELECT application_id FROM application WHERE false FOR SHARE`) should be rejected with SQLSTATE `25006` in the read-only transaction. These probes leave the data unchanged.
+5. Select **Live Mode**, enter your NetID and password in the local dashboard, then select **Connect**. Connected sessions show **Disconnect**. The dashboard itself performs neither provisioning nor model installation. For the original terminal interface, run `python backend/start.py` and enter `exit` to quit. A preconfigured CLI can also run `python backend/database_llm.py --user YOUR_NETID` with the combined dependencies installed.
+
+## Connection ownership and errors
+
+Each Streamlit session opens one SSH client in the Streamlit process. Reruns and successive queries reuse it. The terminal bootstrap and other browser sessions have their own connections. Password input is masked, cleared on submission and used only to authenticate; keep credentials outside project files. There is no shared connection cache.
+
+Disconnecting or switching data sources closes the client and clears the previous result and error. After 15 minutes without a query, a background timer closes the client, including when a tab has disappeared. In-flight queries hold the connection until they finish. An open Live page checks connection status every 15 seconds; each submission also checks the transport. Reconnect explicitly after expiry or transport failure. SSH connect/auth/banner timeouts are 15/30/30 seconds, with a 30-second keepalive. The backend uses a 60-second SSH channel timeout, a 30-second database statement timeout and a 180-second Ollama request timeout. These per-operation limits do not cap the combined duration of retries.
+
+The dashboard distinguishes SSH, database query and Ollama failures and displays a short message. In the current mode a failed query preserves the last successful result. Login, mode switches and presentation controls do not run an analytical query.
+
+## Results and read-only execution
+
+Both providers return `question`, `sql`, `result` and `answer`. The Live path calls the backend's `answer_question()` with both original prompt files and up to two retries after the first SQL attempt. Debugging view shows the final successful SQL and original JSON. The table and **Download CSV** include every returned row. Only the summary prompt uses a sample of at most 50 rows and the truncation flag.
+
+Known measures use numeric display types when safe. Duplicate column names receive unique labels in the display frame only. CSV retains the original column names, values and query order, including after clicking a column header to sort.
+
+The client and supplied remote runner check for a single SELECT, including read-only WITH queries, and reject modifying subqueries and SELECT INTO. The runner starts a read-only PostgreSQL transaction. Configure the database login with only the necessary read privileges and appropriate function permissions. SQL token inspection does not establish database grants. The acceptance report records the tested transaction settings and database privileges.
+
+## Offline tests
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+Install the combined local requirements first. The tests replace network and inference boundaries, exercise the real backend retry and summary path, and simulate the iLab driver's read-only settings. They do not need remote setup, model downloads, a real database or credentials.
+
+## Features and system architecture
+
+The dashboard keeps the submitted question, English answer, sortable result grid, CSV export and expandable debugging details together. Suggested questions populate the editor for review. The default Mock Mode runs entirely on local fixtures.
+
+```text
+Streamlit session → frontend/query_service.py
+  Mock → local examples → response
+  Live → session-owned SSH client + backend/database_llm.py
+       → local Ollama generates SQL → local SELECT validation
+       → SSH stdin → iLab runner → read-only PostgreSQL transaction
+       → full rows → table, CSV and debug JSON
+       → first 50 rows + total row count → local Ollama → English answer
+```
+
+The technology stack includes Python, Streamlit, pandas, Paramiko, sqlparse, Ollama and PostgreSQL. The iLab runner uses psycopg2. The browser loads the bundled Inter and JetBrains Mono fonts from this project. Both license files are under `static/fonts/`.
+
+| Repository path | Purpose |
+| --- | --- |
+| `app.py`, `frontend/` | Session state, mode selection, connection management, display conversion and mock examples |
+| `backend/` | Terminal client, bootstrap, SQL and summary prompts, remote runner and remote requirements |
+| `requirements.txt`, `requirements-frontend.txt` | Combined local environment and smaller mock-only environment |
+| `.streamlit/`, `styles/`, `static/` | Theme, local assets and font licenses |
+| `tests/`, `docs/` | Offline regression suite, acceptance report and browser screenshots |
+
+## Prepare the local model
+
+Install Ollama for your operating system. With the Ollama app running (or `ollama serve` in a separate terminal), run:
+
+```bash
+ollama pull nemotron-3-nano:4b
+ollama list
+ollama run nemotron-3-nano:4b "Reply with READY."
+```
+
+The pull downloads model weights to the local Ollama installation. Run the dashboard commands above from a fresh checkout or extracted project directory containing `app.py`. For Live Mode, the populated database and iLab access are external prerequisites. The remote runner defaults to the iLab account's database and database user; libpq handles authentication on iLab.
+
+## CLI and setup behavior
+
+For a provisioned iLab environment, activate the local virtual environment from the installation steps and run `python -m backend.database_llm`. Enter your NetID and password at the prompts, ask a question, and type `exit` to close the session. Use `python -m backend.database_llm --help` for host, remote path and model options.
+
+The optional `python backend/start.py --setup-only` bootstrap creates its own local environment, runs remote setup and prepares Ollama. It retains an existing remote runner but uploads the requirements file even when one exists. Inspect an existing deployment before using the bootstrap. For manual deployment follow the runner-only instructions above. Debug CLI output can include SQL and full results; keep it out of shared logs.
+
+## Screenshots and verification
+
+| Dashboard state | Actual application screenshot |
+| --- | --- |
+| Default data source | [Mock Mode](docs/screenshots/mock-mode.png) |
+| Awaiting authentication | [Live Mode disconnected](docs/screenshots/live-disconnected.png) |
+| Authenticated | [Live Mode connected](docs/screenshots/live-connected.png) |
+| Successful database query | [Live query results](docs/screenshots/live-query-results.png) |
+| SQL and original result inspection | [Debugging view](docs/screenshots/debugging-view.png) |
+
+Run `python -m pip check` after installation. The [testing report](docs/testing-report.md) distinguishes the offline suite, actual iLab queries and summary-only retests. It records the failures that motivated the fixes.
+
+## Known limitations
+
+SQL can execute successfully while answering the wrong question. Prompt acceptance covers the listed questions and model configuration. Exact decimal text and unrecognized aliases can remain text in the table; their sort order can be lexical. A query's full rows are materialized on iLab and locally, so broad listings can consume substantial memory. Native macOS was the validated Live environment. The backend notes record an unsuccessful Linux container inference run.

@@ -18,6 +18,43 @@ def fill_question(value):
     st.session_state.error = None
 
 
+def disconnect():
+    connection = st.session_state.pop("connection", None)
+    if connection is not None:
+        connection.close()
+    for key in ("response", "error", "connection_error", "show_debug"):
+        st.session_state.pop(key, None)
+
+
+def connect():
+    password = st.session_state.get("ilab_password", "")
+    st.session_state.ilab_password = ""
+    disconnect()
+    try:
+        from frontend.live_connection import open_live
+        st.session_state.connection = open_live(st.session_state.netid.strip(), password)
+    except ImportError:
+        st.session_state.connection_error = "Install the Live dependencies from requirements.txt."
+    except (ValueError, RuntimeError) as exc:
+        st.session_state.connection_error = str(exc)
+    finally:
+        del password
+
+
+@st.fragment(run_every=15)
+def connection_controls():
+    connection = st.session_state.get("connection")
+    if connection is None or not connection.connected:
+        st.session_state.pop("connection", None)
+        st.session_state.connection_error = "SSH connection closed. Connect to iLab again."
+        st.rerun()
+    with st.container(horizontal=True, vertical_alignment="center"):
+        st.markdown("**Connected** · iLab", width="content")
+        if st.button("Disconnect"):
+            disconnect()
+            st.rerun()
+
+
 def submit():
     question = st.session_state.get("draft", "").strip()
     if not question:
@@ -25,7 +62,10 @@ def submit():
         return
     try:
         with st.spinner("Running query…"):
-            response = run_question(question)
+            if st.session_state.mode == "Live":
+                response = run_question(question, mode="Live", connection=st.session_state.get("connection"))
+            else:
+                response = run_question(question)
     except (ValueError, RuntimeError, OSError) as exc:
         st.session_state.error = str(exc)
         return
@@ -33,10 +73,11 @@ def submit():
     st.session_state.error = None
 
 
-st.html("""
+mode = st.session_state.get("mode", "Mock")
+st.html(f"""
 <header class="forest-mast">
   <div class="mast-top"><span class="dataset">New Jersey · Mortgage applications · 2017</span>
-    <span class="mock-pill">Mock mode</span></div>
+    <span class="mock-pill">{mode} mode</span></div>
   <div class="mast-title">
     <span class="database-icon" aria-hidden="true"><i></i></span>
     <h1>Mortgage Explorer</h1>
@@ -45,13 +86,32 @@ st.html("""
 </header>
 """)
 
+with st.container(key="source_panel"):
+    st.radio("Data source", ["Mock", "Live"], key="mode", horizontal=True,
+             format_func=lambda name: name + " Mode", on_change=disconnect)
+    connection = st.session_state.get("connection")
+    ready = connection is not None and connection.connected
+    if mode == "Live":
+        if ready:
+            connection_controls()
+        else:
+            st.caption("Disconnected · iLab")
+            if st.session_state.get("connection_error"):
+                st.error(st.session_state.connection_error)
+            with st.form("login", border=False):
+                user_col, password_col = st.columns(2)
+                user_col.text_input("Rutgers NetID", key="netid")
+                password_col.text_input("iLab password", type="password", key="ilab_password",
+                                        autocomplete="off")
+                st.form_submit_button("Connect", on_click=connect)
+
 with st.container(key="composer"):
     st.html('<div class="section-heading"><h2>Ask a question</h2></div>')
     with st.form("query", border=False):
         st.text_area("Question", key="draft", label_visibility="collapsed", height=88,
                      placeholder="Ask about denial reasons, applicant income, or loan amounts…")
         st.form_submit_button("Run query", icon=":material/arrow_forward:", type="primary",
-                              on_click=submit)
+                              on_click=submit, disabled=mode == "Live" and not ready)
     with st.container(key="suggestions", horizontal=True, vertical_alignment="center", gap="small"):
         st.html('<span class="section-label">Suggested questions</span>', width="content")
         for label, question in SUGGESTIONS.items():
@@ -76,9 +136,10 @@ if response := st.session_state.get("response"):
         st.html(f'<div class="result-head"><h2>Query results</h2><span class="result-count">{n:,} '
                 f'{"row" if n == 1 else "rows"}</span></div>')
         labels = {name: name.replace("_", " ").capitalize() for name in frame.columns}
-        for name, label in USD_MEASURES.items():
-            if name in labels and pd.api.types.is_numeric_dtype(frame[name]):
-                labels[name] = st.column_config.NumberColumn(label, format="dollar")
+        for name, display_name in zip(source.columns, frame.columns):
+            if name in USD_MEASURES and pd.api.types.is_numeric_dtype(frame[display_name]):
+                suffix = display_name[len(name):]
+                labels[display_name] = st.column_config.NumberColumn(USD_MEASURES[name] + suffix, format="dollar")
         st.dataframe(frame, hide_index=True, width="stretch", column_config=labels)
         if frame.empty:
             st.caption("No matching records.")

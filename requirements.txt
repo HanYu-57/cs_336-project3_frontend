@@ -1,0 +1,2 @@
+-r requirements-frontend.txt
+-r backend/requirements-local.txt

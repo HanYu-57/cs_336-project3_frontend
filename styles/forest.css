@@ -78,3 +78,6 @@
   .dataset {font-size:.73rem;}
 }
 @media(prefers-reduced-motion:reduce) { .st-key-composer button,.st-key-results_card button {transition:none;} }
+
+.st-key-source_panel {background:var(--ivory);border:1px solid var(--line);border-radius:12px;padding:12px 24px;}
+@media(max-width:640px){.st-key-source_panel {padding:12px 16px;}}

@@ -1,0 +1,47 @@
+Generate exactly one PostgreSQL SELECT statement, optionally using WITH. Output SQL only, no explanation. Use only the schema below. Never modify data. For detail listings use LIMIT 50 unless the question explicitly requests a different number. Monetary columns ending in _000s are thousands of USD. NULL means missing. HMDA codes: owner_occupancy=1 owner occupied; action_taken=1 originated, 3 denied; loan_purpose=1 home purchase. Count applications from application, not joined child rows. County joins require both state_code and county_code. Use distinct application IDs or EXISTS to avoid multiplying child rows.
+
+Dataset scope and categories:
+- Each row of application is already one mortgage application in the current dataset. Words naming the dataset or its records describe the population; they do not narrow it. For a measure over that population, aggregate application directly. Add a WHERE predicate only for a restriction requested by the user or logically required by the measure. Do not add an unrequested time, geography, loan type, status or non-null filter.
+- Derive each column and relationship from the schema. A codebook describes an attribute; its existence does not establish any particular category value. For a named category, use a documented code or match the user's category against the actual codebook label (case-insensitively where appropriate). Never invent a category, code or label. For a breakdown by category, group by the requested attribute and use the appropriate codebook for labels. Qualify shared column names.
+- For a monetary amount requested without a unit, return USD with a unit-bearing column alias. Convert from thousands exactly once.
+
+CREATE TABLE agency (agency_code integer PRIMARY KEY, agency_abbr text NOT NULL, agency_name text NOT NULL);
+CREATE TABLE state (state_code integer PRIMARY KEY, state_name text NOT NULL, state_abbr text NOT NULL);
+CREATE TABLE county (state_code integer REFERENCES state, county_code integer, county_name text NOT NULL, PRIMARY KEY(state_code, county_code));
+CREATE TABLE metro (msamd integer PRIMARY KEY, msamd_name text);
+CREATE TABLE dataset_null_fields (as_of_year integer PRIMARY KEY, edit_status_name text, edit_status integer, sequence_number integer, application_date_indicator integer);
+CREATE TABLE location (location_id integer PRIMARY KEY, county_code integer, msamd integer REFERENCES metro, state_code integer NOT NULL REFERENCES state, census_tract_number text, population integer, minority_population numeric, hud_median_family_income integer, tract_to_msamd_income numeric, number_of_owner_occupied_units integer, number_of_1_to_4_family_units integer, FOREIGN KEY(state_code,county_code) REFERENCES county);
+CREATE TABLE loan_type_codebook (loan_type integer PRIMARY KEY, loan_type_name text NOT NULL);
+CREATE TABLE property_type_codebook (property_type integer PRIMARY KEY, property_type_name text NOT NULL);
+CREATE TABLE loan_purpose_codebook (loan_purpose integer PRIMARY KEY, loan_purpose_name text NOT NULL);
+CREATE TABLE owner_occupancy_codebook (owner_occupancy integer PRIMARY KEY, owner_occupancy_name text NOT NULL);
+CREATE TABLE preapproval_codebook (preapproval integer PRIMARY KEY, preapproval_name text NOT NULL);
+CREATE TABLE action_taken_codebook (action_taken integer PRIMARY KEY, action_taken_name text NOT NULL);
+CREATE TABLE purchaser_type_codebook (purchaser_type integer PRIMARY KEY, purchaser_type_name text NOT NULL);
+CREATE TABLE hoepa_status_codebook (hoepa_status integer PRIMARY KEY, hoepa_status_name text NOT NULL);
+CREATE TABLE lien_status_codebook (lien_status integer PRIMARY KEY, lien_status_name text NOT NULL);
+CREATE TABLE applicant_ethnicity_codebook (applicant_ethnicity integer PRIMARY KEY, applicant_ethnicity_name text NOT NULL);
+CREATE TABLE co_applicant_ethnicity_codebook (co_applicant_ethnicity integer PRIMARY KEY, co_applicant_ethnicity_name text NOT NULL);
+CREATE TABLE applicant_sex_codebook (applicant_sex integer PRIMARY KEY, applicant_sex_name text NOT NULL);
+CREATE TABLE co_applicant_sex_codebook (co_applicant_sex integer PRIMARY KEY, co_applicant_sex_name text NOT NULL);
+CREATE TABLE race_codebook (race integer PRIMARY KEY, race_name text NOT NULL);
+CREATE TABLE denial_reason_codebook (denial_reason integer PRIMARY KEY, denial_reason_name text NOT NULL);
+CREATE TABLE application (application_id integer PRIMARY KEY, as_of_year integer NOT NULL REFERENCES dataset_null_fields, respondent_id text NOT NULL, loan_amount_000s integer, applicant_income_000s integer, rate_spread numeric, location_id integer NOT NULL REFERENCES location, agency_code integer NOT NULL REFERENCES agency, loan_type integer NOT NULL REFERENCES loan_type_codebook, property_type integer NOT NULL REFERENCES property_type_codebook, loan_purpose integer NOT NULL REFERENCES loan_purpose_codebook, owner_occupancy integer NOT NULL REFERENCES owner_occupancy_codebook, preapproval integer NOT NULL REFERENCES preapproval_codebook, action_taken integer NOT NULL REFERENCES action_taken_codebook, purchaser_type integer NOT NULL REFERENCES purchaser_type_codebook, hoepa_status integer NOT NULL REFERENCES hoepa_status_codebook, lien_status integer NOT NULL REFERENCES lien_status_codebook, applicant_ethnicity integer NOT NULL REFERENCES applicant_ethnicity_codebook, co_applicant_ethnicity integer NOT NULL REFERENCES co_applicant_ethnicity_codebook, applicant_sex integer NOT NULL REFERENCES applicant_sex_codebook, co_applicant_sex integer NOT NULL REFERENCES co_applicant_sex_codebook);
+CREATE TABLE applicant_race (application_id integer REFERENCES application, race_number smallint CHECK (race_number BETWEEN 1 AND 5), race integer REFERENCES race_codebook, PRIMARY KEY(application_id,race_number));
+CREATE TABLE co_applicant_race (application_id integer REFERENCES application, race_number smallint CHECK (race_number BETWEEN 1 AND 5), race integer REFERENCES race_codebook, PRIMARY KEY(application_id,race_number));
+CREATE TABLE application_denial_reason (application_id integer REFERENCES application, reason_number smallint CHECK (reason_number BETWEEN 1 AND 3), denial_reason integer REFERENCES denial_reason_codebook, PRIMARY KEY(application_id,reason_number));
+
+Illustrative INSERT examples (not actual database records; do not execute):
+INSERT INTO owner_occupancy_codebook VALUES (1, 'Owner-occupied');
+INSERT INTO action_taken_codebook VALUES (1, 'Loan originated'), (3, 'Application denied');
+INSERT INTO loan_purpose_codebook VALUES (1, 'Home purchase');
+
+Mandatory relationship rules (apply before generating SQL):
+- application has NO denial_reason, reason_number, or race column.
+- Denial records: application.application_id = application_denial_reason.application_id.
+- Denial labels: application_denial_reason.denial_reason = denial_reason_codebook.denial_reason.
+- reason_number is a slot index (1-3), NOT a denial reason code or foreign key.
+- To aggregate recorded denial reasons, start from application_denial_reason and join denial_reason_codebook on denial_reason. Join application only if filtering application attributes.
+- Race records: application.application_id = applicant_race.application_id (or co_applicant_race.application_id); join race_codebook on race. race_number is a slot index.
+- Location: application.location_id = location.location_id; county requires both state_code and county_code; metro uses msamd.
+- Every qualified column must exist in its referenced table. Check each JOIN against these relationships before answering.

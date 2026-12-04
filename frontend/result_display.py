@@ -32,13 +32,30 @@ def _grid_number(value):
 
 def display_frame(source):
     frame = source.copy()
-    for name in NUMERIC_MEASURES.intersection(source.columns):
+    # Arrow requires unique field names. Reserve existing names before adding
+    # suffixes so a real column called "count (2)" is never overwritten.
+    reserved = set(source.columns)
+    names = []
+    seen = set()
+    for name in source.columns:
+        label = name
+        suffix = 1
+        if name in seen:
+            while label in reserved or label in seen:
+                suffix += 1
+                label = f"{name} ({suffix})"
+        names.append(label)
+        seen.add(label)
+    frame.columns = names
+    for name, label in zip(source.columns, names):
+        if name not in NUMERIC_MEASURES:
+            continue
         try:
-            values = [_grid_number(value) for value in source[name]]
+            values = [_grid_number(value) for value in frame[label]]
         except (InvalidOperation, ValueError, OverflowError):
             # A mixed or imprecise column stays readable without dropping cells.
-            frame[name] = source[name].astype("string")
+            frame[label] = frame[label].astype("string")
             continue
         dtype = "Float64" if any(isinstance(v, float) for v in values) else "Int64"
-        frame[name] = pd.array(values, dtype=dtype)
+        frame[label] = pd.array(values, dtype=dtype)
     return frame

@@ -1,0 +1,3 @@
+# iLab query runner (verified)
+psycopg2-binary==2.9.13
+sqlparse>=0.5,<1
