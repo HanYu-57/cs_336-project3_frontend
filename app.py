@@ -7,6 +7,7 @@ import streamlit as st
 
 from frontend.mock_data import SUGGESTIONS
 from frontend.query_service import run_question
+from frontend.result_display import USD_MEASURES, display_frame
 
 st.set_page_config(page_title="Mortgage Explorer", page_icon=":material/home_work:", layout="wide")
 st.html(Path(__file__).parent / "styles" / "forest.css")
@@ -14,6 +15,7 @@ st.html(Path(__file__).parent / "styles" / "forest.css")
 
 def fill_question(value):
     st.session_state.draft = value
+    st.session_state.error = None
 
 
 def submit():
@@ -62,7 +64,8 @@ with st.container(key="composer"):
 
 if response := st.session_state.get("response"):
     result = response["result"]
-    frame = pd.DataFrame(result["rows"], columns=result["columns"])
+    source = pd.DataFrame(result["rows"], columns=result["columns"], dtype=object)
+    frame = display_frame(source)
     with st.container(key="answer_card"):
         st.html('<div class="section-heading"><span class="answer-symbol" aria-hidden="true">✧</span>'
                 '<h2>AI-generated answer</h2></div>')
@@ -73,13 +76,13 @@ if response := st.session_state.get("response"):
         st.html(f'<div class="result-head"><h2>Query results</h2><span class="result-count">{n:,} '
                 f'{"row" if n == 1 else "rows"}</span></div>')
         labels = {name: name.replace("_", " ").capitalize() for name in frame.columns}
-        if "average_income_usd" in labels:
-            labels["average_income_usd"] = st.column_config.NumberColumn(
-                "Average income (USD)", format="dollar")
+        for name, label in USD_MEASURES.items():
+            if name in labels and pd.api.types.is_numeric_dtype(frame[name]):
+                labels[name] = st.column_config.NumberColumn(label, format="dollar")
         st.dataframe(frame, hide_index=True, width="stretch", column_config=labels)
         if frame.empty:
             st.caption("No matching records.")
-        st.download_button("Download CSV", frame.to_csv(index=False).encode("utf-8"),
+        st.download_button("Download CSV", source.to_csv(index=False).encode("utf-8"),
                            "mortgage-results.csv", "text/csv", icon=":material/download:",
                            on_click="ignore", help="Download all returned rows in their original order.")
     with st.container(key="debug_card"):
