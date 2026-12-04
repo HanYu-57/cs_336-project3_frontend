@@ -1,12 +1,31 @@
 [theme]
 base = "light"
-primaryColor = "#106954"
-backgroundColor = "#f6f7f4"
-secondaryBackgroundColor = "#ffffff"
-textColor = "#192e29"
-borderColor = "#cbd7ce"
-font = "sans serif"
+primaryColor = "#192E26"
+backgroundColor = "#F7F8F4"
+secondaryBackgroundColor = "#EAEDE7"
+textColor = "#202722"
+borderColor = "#CCD5CB"
+dataframeBorderColor = "#CCD5CB"
+dataframeHeaderBackgroundColor = "#DAE4D9"
+font = "Inter, sans-serif"
+headingFont = "Inter, sans-serif"
+codeFont = "JetBrains Mono, monospace"
+baseRadius = "0.625rem"
+buttonRadius = "0.5rem"
 showWidgetBorder = true
+
+[[theme.fontFaces]]
+family = "Inter"
+url = "app/static/fonts/inter-latin.woff2"
+weight = "100 900"
+
+[[theme.fontFaces]]
+family = "JetBrains Mono"
+url = "app/static/fonts/jetbrains-mono-latin.woff2"
+weight = "100 800"
+
+[server]
+enableStaticServing = true
 
 [client]
 toolbarMode = "minimal"

@@ -1,5 +1,6 @@
 """Run from the project directory with: streamlit run app.py"""
 import json
+from pathlib import Path
 
 import pandas as pd
 import streamlit as st
@@ -8,34 +9,8 @@ from frontend.mock_data import SUGGESTIONS
 from frontend.query_service import run_question
 
 st.set_page_config(page_title="Mortgage Explorer", page_icon=":material/home_work:", layout="wide")
-st.html("""
-<style>
-.stApp header {background:transparent; pointer-events:none}
-.stApp header button {pointer-events:auto}
-.stMainBlockContainer {max-width:1100px;padding:2.5rem 2rem 4rem}
-.st-key-mast {background:#163c34;color:#fff;border-radius:18px;padding:27px 34px 29px;
-  border-bottom:4px solid #80b59d}
-.mastline,.source-pill,.result-head {display:flex;align-items:center}
-.mastline,.result-head {justify-content:space-between;gap:1rem}
-.source-pill {white-space:nowrap;border:1px solid #64877b;border-radius:20px;padding:4px 11px;font-size:13px;color:#eff9f3}
-.dot {width:7px;height:7px;background:#a6d9b4;border-radius:50%;margin-right:7px}
-.mastline .dataset {color:#caddd2;font-size:14px;letter-spacing:.025em}
-.st-key-mast h1 {font:500 clamp(2.45rem,5vw,4.1rem)/1.08 Georgia,serif;
-  letter-spacing:-.048em;margin:18px 0 0;padding:0;color:#fff}
-.st-key-composer,.st-key-answer_card,.st-key-results_card,.st-key-debug_card {
-  background:#fff;border:1px solid #d6dfd7;border-radius:16px;padding:20px 26px}
-.st-key-composer h2,.st-key-answer_card h2,.st-key-results_card h2 {
-  font-size:1.35rem;letter-spacing:-.035em;padding:0;line-height:1.35}
-.st-key-composer textarea {background:#f9faf7;line-height:1.5}
-.st-key-composer [data-testid="stButton"] button {border-radius:24px;min-height:2rem}
-.st-key-composer [data-testid="stButton"] button p {font-size:.86rem}
-.st-key-composer [data-testid="stForm"] {padding:0;border:none}
-.st-key-answer_card {border-left:4px solid #43876c}
-.section-label {font-size:.82rem;font-weight:600;color:#55695e}
-.result-head span {font-size:.84rem;color:#516358}
-@media(max-width:640px){.stMainBlockContainer{padding:2rem 1rem}
-.st-key-composer,.st-key-answer_card,.st-key-results_card,.st-key-debug_card,.st-key-mast{padding:18px}}
-</style>""")
+st.html(Path(__file__).parent / "styles" / "forest.css")
+
 
 def fill_question(value):
     st.session_state.draft = value
@@ -56,20 +31,27 @@ def submit():
     st.session_state.error = None
 
 
-with st.container(key="mast"):
-    st.html("""<div class="mastline"><span class="dataset">New Jersey &nbsp;/&nbsp; Mortgage applications &nbsp;/&nbsp; 2017</span>
-    <span class="source-pill"><span class="dot"></span>Mock data</span></div>
-    <h1>Mortgage Explorer</h1>""")
+st.html("""
+<header class="forest-mast">
+  <div class="mast-top"><span class="dataset">New Jersey · Mortgage applications · 2017</span>
+    <span class="mock-pill">Mock mode</span></div>
+  <div class="mast-title">
+    <span class="database-icon" aria-hidden="true"><i></i></span>
+    <h1>Mortgage Explorer</h1>
+    <p class="mast-subtitle">Natural Language Database Assistant</p>
+  </div>
+</header>
+""")
 
 with st.container(key="composer"):
-    st.subheader("Ask a question", anchor=False)
+    st.html('<div class="section-heading"><h2>Ask a question</h2></div>')
     with st.form("query", border=False):
-        st.text_area("Question", key="draft", label_visibility="collapsed", height=75,
+        st.text_area("Question", key="draft", label_visibility="collapsed", height=88,
                      placeholder="Ask about denial reasons, applicant income, or loan amounts…")
         st.form_submit_button("Run query", icon=":material/arrow_forward:", type="primary",
                               on_click=submit)
-    with st.container(horizontal=True, vertical_alignment="center", gap="small"):
-        st.html('<span class="section-label">Suggested questions</span>')
+    with st.container(key="suggestions", horizontal=True, vertical_alignment="center", gap="small"):
+        st.html('<span class="section-label">Suggested questions</span>', width="content")
         for label, question in SUGGESTIONS.items():
             st.button(label, help=question, on_click=fill_question, args=(question,))
     if st.session_state.get("error"):
@@ -82,12 +64,13 @@ if response := st.session_state.get("response"):
     result = response["result"]
     frame = pd.DataFrame(result["rows"], columns=result["columns"])
     with st.container(key="answer_card"):
-        st.subheader("Answer", anchor=False)
+        st.html('<div class="section-heading"><span class="answer-symbol" aria-hidden="true">✧</span>'
+                '<h2>AI-generated answer</h2></div>')
         st.caption(response["question"])
         st.text(response["answer"])
     with st.container(key="results_card"):
         n = result["row_count"]
-        st.html(f'<div class="result-head"><h2>Query results</h2><span>{n:,} '
+        st.html(f'<div class="result-head"><h2>Query results</h2><span class="result-count">{n:,} '
                 f'{"row" if n == 1 else "rows"}</span></div>')
         labels = {name: name.replace("_", " ").capitalize() for name in frame.columns}
         if "average_income_usd" in labels:
@@ -103,11 +86,13 @@ if response := st.session_state.get("response"):
         if st.toggle("Debugging view", key="show_debug"):
             for label, field in [("Original question", "question"), ("Executed SQL", "sql"),
                                  ("Database result", "result"), ("LLM answer", "answer")]:
-                with st.container(border=True):
+                with st.container(key=f"detail_{field}", border=True):
                     st.markdown(f"**{label}**")
                     if field == "sql":
-                        st.code(response[field], language="sql")
+                        st.code(response[field], language="sql", wrap_lines=True)
                     elif field == "result":
-                        st.code(json.dumps(response[field], ensure_ascii=False, indent=2), language="json")
+                        st.code(json.dumps(response[field], ensure_ascii=False, indent=2), language="json", height=240)
                     else:
                         st.text(response[field])
+
+st.html('<footer class="course-footer">Rutgers University · CS336 · Project 3</footer>')
