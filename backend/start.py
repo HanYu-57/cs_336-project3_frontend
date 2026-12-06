@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Bootstrap CS336 Project 3 on macOS/Linux using only the standard library."""
+from contextlib import ExitStack
 import argparse
 import json
 import os
@@ -61,7 +62,17 @@ def ensure_ollama_linux_prerequisites():
         raise RuntimeError('Ollama prerequisites still missing: ' + ', '.join(missing or ['CA certificates']))
 
 
-def ollama_setup(model):
+def stop_process(process):
+    if process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(timeout=8)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+
+
+def ollama_setup(model, resources):
     url = 'http://127.0.0.1:11434'
     exe = shutil.which('ollama')
     if not exe and Path('/Applications/Ollama.app/Contents/Resources/ollama').is_file():
@@ -87,7 +98,8 @@ def ollama_setup(model):
         step('Starting Ollama server')
         env = dict(os.environ, OLLAMA_HOST='127.0.0.1:11434')
         with (ROOT / 'ollama.log').open('a') as log:
-            subprocess.Popen([exe, 'serve'], stdout=log, stderr=log, env=env, start_new_session=True)
+            server = subprocess.Popen([exe, 'serve'], stdout=log, stderr=log, env=env, start_new_session=True)
+        resources.callback(stop_process, server)
         for _ in range(30):
             if ready(url) is not None:
                 break
@@ -104,53 +116,44 @@ def ollama_setup(model):
     return url
 
 
-def local_setup():
-    venv = ROOT / '.venv'
+def local_setup(venv=ROOT / '.venv', req=ROOT / 'requirements-local.txt'):
     python = venv / 'bin/python'
     if not python.is_file():
         step('Creating local virtual environment')
         run([sys.executable, '-m', 'venv', venv])
-    req = ROOT / 'requirements-local.txt'
-    # pip install is idempotent and checks the declared version constraints.
     step('Checking local Python requirements')
-    run([python, '-m', 'pip', 'install', '-r', req])
+    if subprocess.run([python, ROOT / 'setup_env.py', req]).returncode:
+        step('Installing missing or incompatible dependencies')
+        run([python, '-m', 'pip', 'install', '-r', req])
+    else:
+        step('Reusing installed dependencies')
     run([python, '-m', 'pip', 'check'])
-    run([python, '-c', 'import paramiko, sqlparse'])
     return python
 
 
 def remote_setup(ssh, args):
-    from concurrent.futures import ThreadPoolExecutor
-    def remote(command):
-        stdin, stdout, stderr = ssh.exec_command(command, timeout=300)
+    source = (ROOT / 'setup_env.py').read_text()
+    files = {name: (ROOT / name).read_text() for name in ('requirements.txt', 'ilab_script.py')}
+    payload = dict(directory=args.remote_dir, files=files, check=source)
+    step('Verifying iLab runner, dependencies and PostgreSQL access (SELECT 1)')
+    stdin, stdout, stderr = ssh.exec_command('python3 -c ' + shlex.quote(source) + ' 2>/dev/null', timeout=300)
+    try:
+        stdin.write(json.dumps(payload))
+        stdin.flush()
         stdin.channel.shutdown_write()
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            out = pool.submit(stdout.read)
-            err = pool.submit(stderr.read)
-            output, errors = out.result().decode(), err.result().decode()
-        status = stdout.channel.recv_exit_status()
-        if status != 0:
-            raise RuntimeError(f'Remote setup failed (exit {status}): {errors or output}')
-        return output
-    base = args.remote_dir
-    remote('command -v python3 >/dev/null && mkdir -p ' + shlex.quote(base))
-    step('Checking remote files using SFTP')
-    with ssh.open_sftp() as sftp:
-        try:
-            sftp.stat(base + '/ilab_script.py')
-        except FileNotFoundError:
-            sftp.put(str(ROOT / 'ilab_script.py'), base + '/ilab_script.py')
-        else:
-            step('Existing remote ilab_script.py retained')
-        sftp.put(str(ROOT / 'requirements.txt'), base + '/requirements.txt')
-    step('Checking remote environment and PostgreSQL')
-    remote('set -e; cd ' + shlex.quote(base) + '; '
-           'if [ ! -x .venv/bin/python ]; then python3 -m venv .venv; fi; '
-           '.venv/bin/python -m pip install -r requirements.txt; '
-           '.venv/bin/python -m pip check; .venv/bin/python -c "import psycopg2"; '
-           'result=$(.venv/bin/python ilab_script.py --json ' + shlex.quote('SELECT 1;') + '); '
-           'printf "%s" "$result" | .venv/bin/python -c ' + shlex.quote('import json,sys; d=json.load(sys.stdin); sys.exit(0 if d.get("ok") and d.get("rows")==[[1]] else 1)'))
-    step('Remote SQL smoke test passed')
+        output = ''
+        for line in stdout:
+            output = line.strip()
+            if output.startswith('Preparing '):
+                step(output)
+        if stdout.channel.recv_exit_status():
+            if output.startswith(('Existing ', 'Could not ', 'SELECT 1 failed.')):
+                raise RuntimeError(output)
+            raise RuntimeError('iLab setup failed. Check Python 3, home directory permissions and disk space.')
+    finally:
+        stdout.channel.close()
+    step('iLab runner ready')
+
 
 
 def main():
@@ -180,9 +183,9 @@ def main():
     args.remote_dir = None
     args.retries = 2
     step('Authenticating to iLab using Paramiko (one password)')
-    with database_llm.connect_ilab(args) as ssh:
+    with ExitStack() as resources, database_llm.connect_ilab(args) as ssh:
         remote_setup(ssh, args)
-        args.ollama = ollama_setup(args.model)
+        args.ollama = ollama_setup(args.model, resources)
         if not args.setup_only:
             step('Launching database_llm using existing SSH connection')
             database_llm.run(ssh, args)

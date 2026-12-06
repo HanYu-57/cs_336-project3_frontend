@@ -1,5 +1,6 @@
 """Run from the project directory with: streamlit run app.py"""
 import json
+import os
 from pathlib import Path
 
 import pandas as pd
@@ -73,7 +74,9 @@ def submit():
     st.session_state.error = None
 
 
-mode = st.session_state.get("mode", "Mock")
+if "mode" not in st.session_state:
+    st.session_state.mode = "Live" if os.getenv("MORTGAGE_LAUNCH_MODE") == "live" else "Mock"
+mode = st.session_state.mode
 st.html(f"""
 <header class="forest-mast">
   <div class="mast-top"><span class="dataset">New Jersey · Mortgage applications · 2017</span>

@@ -86,4 +86,15 @@ def open_live(user, password):
         raise RuntimeError("SSH authentication failed. Check your NetID and password.") from None
     except (paramiko.SSHException, OSError, EOFError, RuntimeError):
         raise RuntimeError("SSH connection failed. Check the network and trusted iLab host key.") from None
-    return LiveConnection(ssh, args, schema, summary)
+    del password
+    try:
+        if os.getenv("MORTGAGE_LAUNCH_MODE") == "live":
+            from backend.start import remote_setup
+            remote_setup(ssh, args)
+        return LiveConnection(ssh, args, schema, summary)
+    except (OSError, EOFError, paramiko.SSHException):
+        ssh.close()
+        raise RuntimeError("SSH interrupted during setup. Check the connection and reconnect.") from None
+    except BaseException:
+        ssh.close()
+        raise
