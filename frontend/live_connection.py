@@ -59,13 +59,17 @@ class LiveConnection:
             self._timer = None
             try:
                 return backend.answer_question(question, self._ssh, self._args, self._schema, self._summary)
-            except backend.OllamaError:
-                raise RuntimeError("Ollama request failed. Check the local server and model.") from None
-            except backend.DatabaseQueryError:
-                raise RuntimeError("Database query failed. Check the query or iLab setup.") from None
-            except (paramiko.SSHException, EOFError, OSError):
+            except backend.OllamaError as exc:
+                error = backend.OllamaError("Ollama request failed. Check the local server and model.")
+                error.attempts = getattr(exc, "attempts", ())
+                raise error from None
+            except backend.DatabaseQueryError as exc:
+                raise backend.DatabaseQueryError("Database query failed. Check the query or iLab setup.", exc.attempts) from None
+            except (paramiko.SSHException, EOFError, OSError) as exc:
                 self.close()
-                raise RuntimeError("SSH connection interrupted. Connect to iLab again.") from None
+                error = RuntimeError("SSH connection interrupted. Connect to iLab again.")
+                error.attempts = getattr(exc, "attempts", ())
+                raise error from None
             finally:
                 if self._ssh is not None:
                     self._arm_timer()

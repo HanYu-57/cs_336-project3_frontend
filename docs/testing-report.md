@@ -10,7 +10,7 @@ The Streamlit session owns the selected data source, its SSH client and the last
 
 ## Offline regression tests
 
-Run `python -m unittest discover -s tests -v` from the root after installing the combined requirements. All **18 tests passed**. These tests substitute network and inference boundaries.
+Run `python -m unittest discover -s tests -v` from the root after installing the combined requirements. At the integration baseline, all **18 tests passed**. The December 7 verification below covers the current 34-test suite. These tests substitute network and inference boundaries.
 
 | Suite | Tests | Coverage |
 | --- | ---: | --- |
@@ -114,3 +114,33 @@ A fresh project copy with no virtual environment installed the mock requirements
 The Live acceptance copy used a separate project directory on iLab. On December 6, one browser login reached Connected after the remote setup and SELECT 1 check. In that same browser session, the dataset total was 349,563 and the conventional-loan count was 250,133. Both matched the prior independent references. No second password was requested between questions. Disconnect returned the browser to the login form. A second launcher process reused the local dependencies and prepared model.
 
 On the second independent Live launch, one browser login reached Connected. The remote log showed dependency validation, module imports and SELECT 1 only. It showed no file publication, virtual environment creation or package installation. A real follow-up query returned 349,563 applications. The SSH session was explicitly disconnected. Ctrl+C initially delivered two stop signals to Streamlit and produced a shutdown traceback. The launcher now starts Streamlit in its own process session. A repeat Ctrl+C test exited with status 130, one stop message, and the existing Ollama service still responding.
+
+## County scope and COUNT grounding · December 7, 2026
+
+Two final Live batches on iLab PostgreSQL and local Ollama completed 26 calls across nine questions. Each call's executed SQL, returned values and final answer were compared with independent read-only references. The two original questions each ran six times. These results cover the tested dataset and question phrasings.
+
+| Question | Calls | Reference and observed final result | Outcome |
+| --- | ---: | --- | --- |
+| How many distinct counties are in the database? | 6 | 21 rows in county | Pass |
+| How many different counties are represented in the mortgage dataset? | 2 | 21 distinct county keys matched to applications | Pass |
+| List all distinct counties in the database. | 2 | All 21 county names matched as a set | Pass |
+| How many rows are in the application table? | 2 | 349,563 | Pass |
+| how many row of data in this database? | 6 | 349,563 in the count cell and final answer | Pass |
+| How many mortgage applications are there? | 2 | 349,563 | Pass |
+| How many applications are there for each county? | 2 | All 21 county counts matched by composite key, plus 676 unknown | Pass |
+| How many applications are there for each loan type? | 2 | Conventional 250,133 / FHA-insured 81,517 / FSA/RHS-guaranteed 2,068 / VA-guaranteed 15,845 | Pass |
+| What is the average loan amount? | 2 | $299,926.59 at cent precision | Pass |
+
+### What failed and how it was verified
+
+**County counts.** The model generated `COUNT(DISTINCT state_code, county_code)`. Replaying this statement against PostgreSQL returned SQLSTATE `42883`, “function count(integer, integer) does not exist”. A separate baseline generation succeeded with a single-column count on this dataset. The original interactive request's retries were unavailable. The first repair normalized the syntax for simple composite keys, but four intermediate calls still counted a missing county among the location records and returned 22. One grouped answer described 22 counties even though the last group represented unknown geography.
+
+The final revision recognizes narrowly phrased entity questions against declared table names and checks the generated sources during retry. Inventory uses the dimension table. Represented counties require a match through application and location on both county key columns. For example, the inventory query executed was `SELECT COUNT(*) FROM county`. The independent coverage reference counted the rows from `SELECT DISTINCT c.state_code, c.county_code FROM application a JOIN location l USING (location_id) JOIN county c USING (state_code, county_code)`. For the per-county breakdown, a left join retained unmatched applications, and the live county-code mapping reconciled the displayed keys to names. Both the table and the revised answer preserved the unknown group.
+
+**COUNT summary.** The baseline executed `SELECT COUNT(*) FROM application` correctly, then replied “There is 1 row of data in this database.” The runner's row count described the one aggregate result row. The value in its only cell was 349,563. For recognized scalar COUNT shapes returning one nonnegative integer cell, deterministic answer generation now uses that cell directly. The final answer was “The application table contains 349,563 rows.” Simple grouped counts of up to 50 rows with missing keys also use their cells directly. Other query shapes keep the existing summary path and sample limit.
+
+**Debugging view.** Success opens the current question, SQL, raw result and answer by default. Failure details open independently and list attempts in order. SQL excerpts are redacted for display, and server errors use sanitized categories and SQLSTATE when available. The prior success remains separately labeled. A local browser reproduction supplied three controlled wrong-source SQL candidates to the real validator after a successful Mock question. All three were rejected before execution. The screenshot shows that reproduction. The two final Live batches ran concurrently, so shared instrumentation could not reliably assign every intermediate candidate to an individual call. The comparisons above use each call's returned response.
+
+![Failed query showing three rejected attempts and the last successful query](screenshots/failed-query-debugging.jpg)
+
+**Offline verification.** All 34 tests passed (26 existing and eight in `test_query_grounding.py`). The new suite covers scalar COUNT grounding and recognition boundaries, inventory scope retry, composite DISTINCT syntax, grouped counts with missing keys, ordered and sanitized attempt history, summary failures after SQL success, and independent failure details alongside a retained success. Toggling the failure view added no query calls. These tests run without iLab credentials.

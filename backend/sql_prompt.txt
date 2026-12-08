@@ -44,4 +44,8 @@ Mandatory relationship rules (apply before generating SQL):
 - To aggregate recorded denial reasons, start from application_denial_reason and join denial_reason_codebook on denial_reason. Join application only if filtering application attributes.
 - Race records: application.application_id = applicant_race.application_id (or co_applicant_race.application_id); join race_codebook on race. race_number is a slot index.
 - Location: application.location_id = location.location_id; county requires both state_code and county_code; metro uses msamd.
+- A dimension table has one row per primary key. To count or list all entities in that table, use its rows directly. For entities represented by applications, follow the foreign keys from application and count or list distinct dimension keys. A county is identified by the pair (state_code, county_code); names alone are labels. For a breakdown of all applications, retain applications with missing geography in an unknown group.
+- In PostgreSQL COUNT accepts one argument. For distinct composite keys pass one row expression, COUNT(DISTINCT (key1, key2)), or count rows of a SELECT DISTINCT subquery. For a table whose primary key already guarantees uniqueness, COUNT(*) suffices.
 - Every qualified column must exist in its referenced table. Check each JOIN against these relationships before answering.
+
+For represented geography, use application as the population and join location and the matching county on BOTH key columns. A location with a missing county is not a represented county; a composite row containing NULL can still be counted by COUNT(DISTINCT (...)). Distinguish this from a grouped breakdown of all applications, which retains missing geography.

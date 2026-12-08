@@ -15,6 +15,7 @@ st.html(Path(__file__).parent / "styles" / "forest.css")
 
 
 def fill_question(value):
+    st.session_state.pop("failed_query", None)
     st.session_state.draft = value
     st.session_state.error = None
 
@@ -23,7 +24,7 @@ def disconnect():
     connection = st.session_state.pop("connection", None)
     if connection is not None:
         connection.close()
-    for key in ("response", "error", "connection_error", "show_debug"):
+    for key in ("response", "error", "connection_error", "show_debug", "failed_query", "show_failed_debug"):
         st.session_state.pop(key, None)
 
 
@@ -57,6 +58,7 @@ def connection_controls():
 
 
 def submit():
+    st.session_state.pop("failed_query", None)
     question = st.session_state.get("draft", "").strip()
     if not question:
         st.session_state.error = "Enter a question."
@@ -68,6 +70,9 @@ def submit():
             else:
                 response = run_question(question)
     except (ValueError, RuntimeError, OSError) as exc:
+        if attempts := getattr(exc, "attempts", ()):
+            st.session_state.failed_query = (question, attempts)
+            st.session_state.show_failed_debug = True
         st.session_state.error = str(exc)
         return
     st.session_state.response = response
@@ -126,7 +131,18 @@ with st.container(key="composer"):
             message += " The last successful result is shown below."
         st.error(message)
 
+if failure := st.session_state.get("failed_query"):
+    with st.container(border=True):
+        if st.toggle("Failed query · Debugging view", key="show_failed_debug"):
+            st.text(failure[0])
+            for index, (sql, reason) in enumerate(failure[1], start=1):
+                st.caption(f"Attempt {index} · {reason}")
+                if sql:
+                    st.code(sql, language="sql", wrap_lines=True)
+
 if response := st.session_state.get("response"):
+    if failure:
+        st.caption("Last successful query")
     result = response["result"]
     source = pd.DataFrame(result["rows"], columns=result["columns"], dtype=object)
     frame = display_frame(source)

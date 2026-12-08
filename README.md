@@ -54,7 +54,13 @@ The dashboard distinguishes SSH, database query and Ollama failures and displays
 
 ## Results and read-only execution
 
-Both providers return `question`, `sql`, `result` and `answer`. The Live path calls the backend's `answer_question()` with both original prompt files and up to two retries after the first SQL attempt. Debugging view shows the final successful SQL and original JSON. The table and **Download CSV** include every returned row. Only the summary prompt uses a sample of at most 50 rows and the truncation flag.
+Both providers return `question`, `sql`, `result` and `answer`. The Live path calls the backend's `answer_question()` with the SQL and summary prompts and up to two retries after the first SQL attempt. After each successful submission, **Debugging view** opens automatically in both modes and shows the submitted question, executed SQL, original result and final answer. You can collapse it and reopen it without running SQL or inference. The table and **Download CSV** include every returned row. Only the summary prompt uses a sample of at most 50 rows and the truncation flag.
+
+If a Live request fails with attempt details, **Failed query · Debugging view** opens separately. It shows the failed question and ordered attempts, including SQL when available and a sanitized error category or PostgreSQL SQLSTATE. A statement rejected locally never reached PostgreSQL. **Last successful query** identifies the earlier answer and table retained below the failure.
+
+For a recognized scalar COUNT with a single integer result, the backend formats the returned cell directly. For example, counting the application table returned one result row whose value was **349,563**. Earlier model summaries sometimes reported the result-set size of one. Small, simple grouped counts with a missing key can also be rendered directly, labeling the missing key as **unknown**. Other queries use the summary model.
+
+County inventory and county coverage have different scopes. The county table identifies each county by the pair `(state_code, county_code)`. Inventory counts its rows. Coverage follows `application → location → county` using both county key columns. PostgreSQL accepts a composite distinct count as `COUNT(DISTINCT (state_code, county_code))`. Counting pairs directly from location once yielded 22 because a missing county formed an extra group. Live verification found **21** counties in inventory and **21** represented by applications. A breakdown of all applications also retained **676** with unknown county.
 
 Known measures use numeric display types when safe. Duplicate column names receive unique labels in the display frame only. CSV retains the original column names, values and query order, including after clicking a column header to sort.
 
@@ -79,7 +85,8 @@ Streamlit session → frontend/query_service.py
        → local Ollama generates SQL → local SELECT validation
        → SSH stdin → iLab runner → read-only PostgreSQL transaction
        → full rows → table, CSV and debug JSON
-       → first 50 rows + total row count → local Ollama → English answer
+       → recognized counts → deterministic answer from result cells
+       → other results → first 50 rows + total row count → local Ollama → English answer
 ```
 
 The technology stack includes Python, Streamlit, pandas, Paramiko, sqlparse, Ollama and PostgreSQL. The iLab runner uses psycopg2. The browser loads the bundled Inter and JetBrains Mono fonts from this project. Both license files are under `static/fonts/`.
@@ -118,6 +125,7 @@ The optional `python backend/start.py --setup-only` bootstrap creates its own lo
 | Awaiting authentication | [Live Mode disconnected](docs/screenshots/live-disconnected.png) |
 | Authenticated | [Live Mode connected](docs/screenshots/live-connected.png) |
 | Successful database query | [Live query results](docs/screenshots/live-query-results.png) |
+| Failed query, retry history and retained success (controlled browser test) | [Failed query Debugging view](docs/screenshots/failed-query-debugging.jpg) |
 | SQL and original result inspection | [Debugging view](docs/screenshots/debugging-view.png) |
 
 Run `python -m pip check` after installation. The [testing report](docs/testing-report.md) distinguishes the offline suite, actual iLab queries and summary-only retests. It records the failures that motivated the fixes.
