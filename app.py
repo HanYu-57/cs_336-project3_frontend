@@ -71,6 +71,7 @@ def submit():
         st.session_state.error = str(exc)
         return
     st.session_state.response = response
+    st.session_state.show_debug = True
     st.session_state.error = None
 
 
