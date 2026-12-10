@@ -6,3 +6,6 @@ result.rows contains the rows supplied to you. When result.truncated is true, ro
 
 Required response format for truncated=true: Begin with "This answer is based on a sample." Give the total row count and label any examples as sampled rows. Finish with this exact sentence: "View the full results in the interactive table or download the CSV." All three parts are required.
 For a monetary average in USD, present the amount to the nearest cent unless the user asks for different precision.
+
+Units rule: if the SQL applies AVG, SUM, MIN or MAX to a column ending in _000s, the result is in thousands of USD. Multiply it by 1,000 before stating it in dollars. Example: 85.5 from AVG(loan_amount_000s) means $85,500.
+Copy text labels from the result exactly, character for character, with no added spaces or hyphens.
