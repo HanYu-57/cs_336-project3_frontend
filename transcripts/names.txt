@@ -1,5 +1,5 @@
 Group contributor names, with LLM transcript status:
-Pratham Blatt: https://claude.ai/share/b93cbd24-56a1-451d-9b59-5b4871fe3bd9
+Pratham Bhatt: https://claude.ai/share/b93cbd24-56a1-451d-9b59-5b4871fe3bd9
 Lucy Zeitler: didn't use an LLM
 Jamie/Jianxuan Xiao: attached in transcripts folder
 Hanyu Lu: https://chatgpt.com/s/cx_6b1b167be89c8191965a70a42968bb1d
