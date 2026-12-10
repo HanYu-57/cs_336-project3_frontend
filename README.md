@@ -2,6 +2,68 @@
 
 Ask a natural-language question about the 2017 New Jersey mortgage dataset. The forest-green Streamlit dashboard starts in **Mock Mode**. **Live Mode** uses your local Ollama server and a read-only PostgreSQL query runner on Rutgers iLab. The integrated backend lives in `backend/`; its original notes and historical test results are in [backend/readme.md](backend/readme.md).
 
+## Team
+
+| Member | Contributions |
+| --- | --- |
+| Jianxuan (Jamie) Xiao | Backend. iLab script, SSH tunnel, Ollama integration, SQL error retries, benchmarked 9 models and picked nemotron-3-nano:4b, automatic setup script |
+| Hanyu Lu | Extra credit Streamlit frontend and the unified start.py launcher |
+| Lucy Zeitler | Collected the AI transcripts and did the final check against the submission list |
+| Pratham Bhatt | Added the Project 2 SQL scripts in sql/, tested and set up the program on Windows through WSL, fixed the summary prompt so amounts stored in thousands are reported in dollars, recorded the demo video, wrote these README sections |
+
+## Demo video
+
+https://drive.google.com/file/d/1i_uO_yaxdtFkP1pEgTGFAwHsKeQ3e807/view?usp=sharing
+
+## Database setup
+
+The program queries the PostgreSQL database that belongs to the NetID you log in with, so that database needs our tables first.
+
+1. Download the HMDA 2017 New Jersey all records CSV (hmda_2017_nj_all-records_labels.csv) from the CFPB HMDA historic data page.
+2. Put the CSV and the two files in sql/ in the same folder on iLab.
+3. In psql, run `\i preliminary.sql` and then `\i normalize.sql`.
+
+preliminary.sql creates the raw table and loads the CSV. normalize.sql builds the normalized tables the LLM queries.
+
+## Running on Windows
+
+The program is built for macOS and Linux. On Windows we ran it through WSL.
+
+1. Open PowerShell as administrator and run `wsl --install`, then restart and create an Ubuntu user.
+2. In Ubuntu, copy the project into the Linux home folder, because the virtual environment fails to build on the Windows drive: `cp -r /mnt/c/path/to/project ~/project3` then `cd ~/project3`.
+3. Run `sudo apt update && sudo apt install -y python3-venv python3-pip zstd`.
+4. Install Ollama with `curl -fsSL https://ollama.com/install.sh | sh`.
+5. Older NVIDIA cards like the GTX 1660 Ti run very slowly on Ollama's CUDA 13 build. To force CUDA 12, run:
+   `sudo mkdir -p /etc/systemd/system/ollama.service.d`
+   `printf '[Service]\nEnvironment="OLLAMA_LLM_LIBRARY=cuda_v12"\n' | sudo tee /etc/systemd/system/ollama.service.d/override.conf`
+   `sudo systemctl daemon-reload && sudo systemctl restart ollama`
+6. Run `python3 start.py --cli`, or `python3 backend/start.py --debug` to see the SQL and database result for each question.
+
+sudo asks for your Ubuntu password. The iLab prompt asks for your Rutgers NetID password.
+
+## Did we do the extra credit?
+
+Yes, all three parts.
+1. Working frontend. A Streamlit dashboard with a question box, the LLM answer and the result table. You can ask a new question after each answer.
+2. Interactive tables. Sortable result grid with CSV download.
+3. Debugging view. A toggleable panel that shows the question, the SQL query, the database result and the LLM answer in separate boxes.
+
+## What we found challenging
+
+Getting a 4B model to write correct SQL for a schema with many tables. It would pick the wrong column or forget a join or a GROUP BY, so the program sends the database error back to the model and retries. Count queries were another issue because the model would sometimes say "1" since the result had one row, so count results are now formatted directly from the table. Money amounts were also tricky. The income columns are stored in thousands, and the model reported $159.58 instead of $159,578 until we added a units rule to the summary prompt. Setup on Windows took a while too, between WSL and Ollama running very slowly on an older GPU until we forced CUDA 12.
+
+## What we found interesting
+
+How much the prompt mattered. One extra sentence in the summary prompt fixed the units problem, and small changes to the SQL prompt changed whether the model wrote working queries. It was also interesting to watch the retry loop fix a broken query by itself. Comparing 9 models showed big differences in SQL quality even at the same size.
+
+## Sources
+
+Library documentation for Ollama, Paramiko, psycopg2, Streamlit and pandas. The SQL scripts cite the PostgreSQL docs they used. AI help is in the transcripts folder.
+
+## AI transcripts
+
+All AI chat transcripts are in the transcripts/ folder.
+
 ## Start here
 
 From a fresh checkout on macOS or Linux with Python 3.10+ and venv support, run this command from the project root:
@@ -96,6 +158,7 @@ The technology stack includes Python, Streamlit, pandas, Paramiko, sqlparse, Oll
 | `app.py`, `frontend/` | Session state, mode selection, connection management, display conversion and mock examples |
 | `backend/` | Terminal client, bootstrap, SQL and summary prompts, remote runner and remote requirements |
 | `requirements.txt`, `requirements-frontend.txt` | Combined local environment and smaller mock-only environment |
+| `sql/` | Project 2 scripts that create and load the database |
 | `.streamlit/`, `styles/`, `static/` | Theme, local assets and font licenses |
 | `tests/`, `docs/` | Offline regression suite, acceptance report and browser screenshots |
 
@@ -132,4 +195,4 @@ Run `python -m pip check` after installation. The [testing report](docs/testing-
 
 ## Known limitations
 
-SQL can execute successfully while answering the wrong question. Prompt acceptance covers the listed questions and model configuration. Exact decimal text and unrecognized aliases can remain text in the table; their sort order can be lexical. A query's full rows are materialized on iLab and locally, so broad listings can consume substantial memory. Native macOS was the validated Live environment. The backend notes record an unsuccessful Linux container inference run.
+SQL can execute successfully while answering the wrong question. Prompt acceptance covers the listed questions and model configuration. Exact decimal text and unrecognized aliases can remain text in the table; their sort order can be lexical. A query's full rows are materialized on iLab and locally, so broad listings can consume substantial memory. Native macOS was the validated Live environment, and Windows was tested through WSL as described above. The backend notes record an unsuccessful Linux container inference run. The model sometimes adds stray spaces inside hyphenated labels, for example writing "Debt- to- income ratio".
